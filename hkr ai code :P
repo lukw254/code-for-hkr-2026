@@ -1,0 +1,245 @@
+package org.firstinspires.ftc.teamcode;
+
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.IMU;
+import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.CRServo;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.util.Range;
+
+@TeleOp(name = "hkrlukwcode")
+public class lukwjavacode extends LinearOpMode {
+
+  private CRServo BACKLEFTSERVI;
+  private DcMotor INTAKE;
+  private CRServo FRONTLEFTSERVO;
+  private CRServo BACKRIGHTSERVO;
+  private DcMotor DOWNSHOOTER;
+  private DcMotor UPSHOOTER;
+  private DcMotor INDEX;
+  private CRServo FRONTRIGHTSERVO;
+  private DcMotor FL;
+  private DcMotor FR;
+  private DcMotor BL;
+  private DcMotor BR;
+  private DcMotor leftOdometer;
+  private DcMotor rightOdometer;
+  private IMU imu;
+
+  // Odometry constants
+  static final double TICKS_PER_REV = 8192;
+  static final double ODOMETER_WHEEL_DIAMETER = 1.5;
+  static final double ODOMETER_WHEEL_CIRCUMFERENCE = Math.PI * ODOMETER_WHEEL_DIAMETER;
+  static final double TRACKWIDTH = 7.5;
+
+  double currentX = 0, currentY = 0, currentHeading = 0;
+  long lastLeftTicks = 0, lastRightTicks = 0;
+
+  @Override
+  public void runOpMode() {
+    
+    BACKLEFTSERVI = hardwareMap.get(CRServo.class, "BACKLEFTSERVI");
+    INTAKE = hardwareMap.get(DcMotor.class, "INTAKE");
+    FRONTLEFTSERVO = hardwareMap.get(CRServo.class, "FRONTLEFTSERVO");
+    BACKRIGHTSERVO = hardwareMap.get(CRServo.class, "BACKRIGHTSERVO");
+    DOWNSHOOTER = hardwareMap.get(DcMotor.class, "DOWNSHOOTER");
+    UPSHOOTER = hardwareMap.get(DcMotor.class, "UPSHOOTER");
+    INDEX = hardwareMap.get(DcMotor.class, "INDEX");
+    FRONTRIGHTSERVO = hardwareMap.get(CRServo.class, "FRONTRIGHTSERVO");
+    FL = hardwareMap.get(DcMotor.class, "FL");
+    FR = hardwareMap.get(DcMotor.class, "FR");
+    BL = hardwareMap.get(DcMotor.class, "BL");
+    BR = hardwareMap.get(DcMotor.class, "BR");
+    leftOdometer = hardwareMap.get(DcMotor.class, "leftOdometer");
+    rightOdometer = hardwareMap.get(DcMotor.class, "rightOdometer");
+    imu = hardwareMap.get(IMU.class, "imu");
+
+    // Reset encoders at start
+    leftOdometer.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+    rightOdometer.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+    
+    leftOdometer.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+    rightOdometer.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+
+    // Setup motor zero power behavior
+    FL.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+    BL.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+    FR.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+    BR.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+
+    // Setup motor directions
+    FR.setDirection(DcMotorSimple.Direction.REVERSE);
+    BR.setDirection(DcMotorSimple.Direction.REVERSE);
+
+    // Adjust the orientation parameters to match your robot
+    IMU.Parameters parameters = new IMU.Parameters(new RevHubOrientationOnRobot(
+            RevHubOrientationOnRobot.LogoFacingDirection.LEFT,
+            RevHubOrientationOnRobot.UsbFacingDirection.UP));
+    imu.initialize(parameters);
+
+    // Put initialization blocks here.
+    waitForStart();
+    if (opModeIsActive()) {
+      // Put run blocks here.
+      INDEX.setDirection(DcMotor.Direction.FORWARD);
+      INTAKE.setDirection(DcMotor.Direction.FORWARD);
+      BACKRIGHTSERVO.setDirection(CRServo.Direction.FORWARD);
+      FRONTRIGHTSERVO.setDirection(CRServo.Direction.REVERSE);
+      FRONTLEFTSERVO.setDirection(CRServo.Direction.REVERSE);
+      BACKLEFTSERVI.setDirection(CRServo.Direction.FORWARD);
+      UPSHOOTER.setDirection(DcMotor.Direction.FORWARD);
+      DOWNSHOOTER.setDirection(DcMotor.Direction.REVERSE);
+
+      while (opModeIsActive()) {
+
+        if (isStopRequested()) return;
+
+        // Get joystick inputs
+        double x = gamepad1.left_stick_x;
+        double y = -gamepad1.left_stick_y;
+        double rx = gamepad1.right_stick_x;
+
+        // Reset heading when options button pressed
+        if (gamepad1.options) {
+            imu.resetYaw();
+        }
+
+        // Get robot heading from IMU (in radians)
+        double heading = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS);
+
+        // Rotate the joystick values by the robot heading (field-centric)
+        double rotatedX = x * Math.cos(heading) - y * Math.sin(heading);
+        double rotatedY = x * Math.sin(heading) + y * Math.cos(heading);
+
+        // Calculate mecanum powers using GM0 formula
+        double frontLeftPower  = rotatedY + rotatedX + rx;
+        double backLeftPower   = rotatedY - rotatedX + rx;
+        double frontRightPower = rotatedY - rotatedX - rx;
+        double backRightPower  = rotatedY + rotatedX - rx;
+
+        // Normalize powers so no value exceeds 1
+        double maxPower = Math.max(
+            Math.max(Math.abs(frontLeftPower), Math.abs(backLeftPower)),
+            Math.max(Math.abs(frontRightPower), Math.abs(backRightPower))
+        );
+        if (maxPower > 1.0) {
+            frontLeftPower /= maxPower;
+            backLeftPower /= maxPower;
+            frontRightPower /= maxPower;
+            backRightPower /= maxPower;
+        }
+
+        // Apply powers to motors
+        FL.setPower(frontLeftPower);
+        BL.setPower(backLeftPower);
+        FR.setPower(frontRightPower);
+        BR.setPower(backRightPower);
+
+        // Update odometry
+        updateOdometry();
+        
+        // Calculate distance from robot to goal
+        double distanceToGoal = calculateDistanceToGoal();
+        
+        // Adjust shooter speed based on distance
+        double shooterSpeed = calculateShooterSpeed(distanceToGoal);
+    
+        if (gamepad1.right_trigger > 0.1) {
+          UPSHOOTER.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+          DOWNSHOOTER.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+          UPSHOOTER.setPower(shooterSpeed);
+          DOWNSHOOTER.setPower(shooterSpeed);
+        }
+        if (gamepad1.cross) {
+          UPSHOOTER.setPower(0);
+          DOWNSHOOTER.setPower(0);
+        }
+       
+        //INTAKE
+        if (gamepad1.left_bumper) {
+          INDEX.setPower(1);
+          INTAKE.setPower(1);
+        }else {
+          INTAKE.setPower(0);
+        }
+        
+        //SHOOT
+        if (gamepad1.right_bumper) {
+          INDEX.setPower(-1);
+          INTAKE.setPower(1);
+        }
+        if((!gamepad1.right_bumper)&&(!gamepad1.left_bumper)){
+          INDEX.setPower(0);
+          FRONTRIGHTSERVO.setPower(0);
+          BACKRIGHTSERVO.setPower(0);
+          FRONTLEFTSERVO.setPower(0);
+          BACKLEFTSERVI.setPower(0);
+        }else {
+          FRONTRIGHTSERVO.setPower(1);
+          BACKRIGHTSERVO.setPower(1);
+          FRONTLEFTSERVO.setPower(1);
+          BACKLEFTSERVI.setPower(1);
+        }
+        
+        // Telemetry
+        telemetry.addData("Robot X", currentX);
+        telemetry.addData("Robot Y", currentY);
+        telemetry.addData("Distance to Goal", distanceToGoal);
+        telemetry.addData("Shooter Speed", String.format("%.2f", shooterSpeed));
+        telemetry.update();
+      }
+    }
+  }
+
+  private void updateOdometry() {
+    long currentLeftTicks = leftOdometer.getCurrentPosition();
+    long currentRightTicks = rightOdometer.getCurrentPosition();
+    
+    long leftDelta = currentLeftTicks - lastLeftTicks;
+    long rightDelta = currentRightTicks - lastRightTicks;
+    
+    double leftInches = (leftDelta / TICKS_PER_REV) * ODOMETER_WHEEL_CIRCUMFERENCE;
+    double rightInches = (rightDelta / TICKS_PER_REV) * ODOMETER_WHEEL_CIRCUMFERENCE;
+    
+    double deltaHeading = (rightInches - leftInches) / TRACKWIDTH;
+    currentHeading += deltaHeading;
+    
+    double avgForwardInches = (leftInches + rightInches) / 2.0;
+    
+    double avgHeading = currentHeading - (deltaHeading / 2.0);
+    currentX += avgForwardInches * Math.cos(avgHeading);
+    currentY += avgForwardInches * Math.sin(avgHeading);
+    
+    lastLeftTicks = currentLeftTicks;
+    lastRightTicks = currentRightTicks;
+  }
+
+  private double calculateDistanceToGoal() {
+    double goalX = 72.0;
+    double goalY = 72.0;
+    
+    double deltaX = goalX - currentX;
+    double deltaY = goalY - currentY;
+    
+    return Math.sqrt(deltaX * deltaX + deltaY * deltaY);
+  }
+
+  private double calculateShooterSpeed(double distanceToGoal) {
+    double minDistance = 24.0;
+    double maxDistance = 120.0;
+    double minSpeed = 0.35;
+    double maxSpeed = 1.0;
+    
+    if (distanceToGoal < minDistance) {
+      return minSpeed;
+    } else if (distanceToGoal > maxDistance) {
+      return maxSpeed;
+    } else {
+      return minSpeed + (maxSpeed - minSpeed) * 
+             (distanceToGoal - minDistance) / (maxDistance - minDistance);
+    }
+  }
+}
